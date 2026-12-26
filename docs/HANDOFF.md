@@ -41,3 +41,11 @@
 
 - 目前為 `v001 · Beta`（僅含 `fr` + `en` 介面）；若未來要移除 `Beta` 標記轉正式版，須依規範補齊 18 語系 UI（或登記正式例外）並通過 5 角色黑盒假人驗貨（Persona QA）。
 - **下一步（交由 GH 發布員）**：建立 `peterkuo/fr-auto-entrepreneur` 公開倉、推送 `main`、啟用 GitHub Pages、驗證線上 `v001` 與 `offline.html`、將 `data-region="FR"` 與 `Beta` 標籤同步登錄至 `webApps` 公開目錄。
+
+## GitHub 發布紀錄（GH 發布員）
+- **發布時間**：2026-12-26T10:17:37.082Z
+- **GitHub 儲存庫**：https://github.com/peterkuo/fr-auto-entrepreneur（Public，分支 `main`）
+- **Pages 來源**：`main` 根目錄（`/`）
+- **正式網址**：https://peterkuo.github.io/fr-auto-entrepreneur/
+- **發布版號**：v001
+- **公關佇列**：已透過 `publish-app.mjs fr-auto-entrepreneur --sync --queue` 投遞至 `webApps` 待合批收錄。
