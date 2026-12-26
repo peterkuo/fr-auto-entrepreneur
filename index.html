@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="fr" data-region="FR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="author" content="TaiOne">
+  <meta name="theme-color" content="#f5f3ec">
+  <meta name="description" content="Offline French URSSAF Micro-Entrepreneur calculator (BIC/BNC, ACRE 2026, Versement libératoire, TVA exemption & micro ceiling alerts).">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="URSSAF Micro Calc (FR)">
+  <meta property="og:description" content="Calculate 2026 French micro-entrepreneur URSSAF social charges, ACRE discount, and TVA ceiling alerts completely offline.">
+  <title>URSSAF Micro (FR)</title>
+  <!-- web:head -->
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/app-192.png">
+  <link rel="apple-touch-icon" href="./icons/app-180.png">
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./version.js"></script>
+  <script defer src="./locales.js"></script>
+  <script defer src="./app.js"></script>
+  <script defer src="./site.js"></script>
+  <script defer src="./download.js"></script>
+  <script defer src="./versions.js"></script>
+  <!-- /web:head -->
+</head>
+<body>
+  <div id="errorFallback" class="error-fallback" role="alert" hidden>
+    <span data-text="errorBanner">Une erreur locale est survenue.</span>
+    <button id="errorResetBtn" type="button" data-text="errorReset">Réinitialiser</button>
+  </div>
+
+  <main>
+    <header class="topbar">
+      <div class="title-group">
+        <div class="title-row">
+          <strong data-text="appName">URSSAF Micro</strong>
+          <span class="meta-line" dir="ltr"><small id="version"></small><small class="beta-tag"> · Beta</small><small class="byline"> by TaiOne</small></span>
+        </div>
+        <span class="region-pill" data-text="regionBadge">FR · Barème 2026</span>
+      </div>
+      <div class="header-controls">
+        <select id="language" aria-label="Langue"></select>
+        <button id="help" type="button" aria-label="Aide" aria-haspopup="dialog">?</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <section class="card controls-card" aria-labelledby="catHeading">
+        <div class="field-group">
+          <span id="catHeading" class="field-label" data-text="categoryLabel">Catégorie d’activité (BIC / BNC)</span>
+          <div class="cat-grid" role="radiogroup" aria-labelledby="catHeading">
+            <button type="button" class="seg-card" data-cat="bic_vente" aria-pressed="true">
+              <span class="seg-title" data-text="cat_bic_vente">BIC Vente</span>
+              <span class="seg-sub" data-text="cat_bic_vente_sub">Achat-revente, hébergement · 12,3 %</span>
+            </button>
+            <button type="button" class="seg-card" data-cat="bic_service" aria-pressed="false">
+              <span class="seg-title" data-text="cat_bic_service">BIC Services</span>
+              <span class="seg-sub" data-text="cat_bic_service_sub">Prestations comm. / art. · 21,2 %</span>
+            </button>
+            <button type="button" class="seg-card" data-cat="bnc_ssi" aria-pressed="false">
+              <span class="seg-title" data-text="cat_bnc_ssi">BNC SSI</span>
+              <span class="seg-sub" data-text="cat_bnc_ssi_sub">Libéral régime général · 25,6 %</span>
+            </button>
+            <button type="button" class="seg-card" data-cat="bnc_cipav" aria-pressed="false">
+              <span class="seg-title" data-text="cat_bnc_cipav">BNC CIPAV</span>
+              <span class="seg-sub" data-text="cat_bnc_cipav_sub">Libéral réglementé · 23,2 %</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <div class="label-row">
+            <label for="caInput" class="field-label" data-text="caLabel">Chiffre d’affaires encaissé (HT)</label>
+            <button id="sampleBtn" type="button" class="text-btn" data-text="sampleBtn">Exemple 3 500 €</button>
+          </div>
+          <div class="ca-row">
+            <div class="input-wrap">
+              <input id="caInput" type="number" inputmode="decimal" min="0" max="10000000" step="any" placeholder="0" aria-describedby="periodHeading">
+              <span class="currency" aria-hidden="true">€</span>
+            </div>
+            <div class="period-group" role="group" aria-labelledby="periodHeading">
+              <span id="periodHeading" class="sr-only" data-text="periodLabel">Période déclarée</span>
+              <button type="button" class="seg-pill" data-period="monthly" aria-pressed="true" data-text="period_monthly">Mois</button>
+              <button type="button" class="seg-pill" data-period="quarterly" aria-pressed="false" data-text="period_quarterly">Trimestre</button>
+              <button type="button" class="seg-pill" data-period="annual" aria-pressed="false" data-text="period_annual">Année</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <span id="acreHeading" class="field-label" data-text="acreLabel">ACRE (1re année)</span>
+          <div class="acre-group" role="group" aria-labelledby="acreHeading">
+            <button type="button" class="seg-pill" data-acre="none" aria-pressed="true" data-text="acre_none">Sans ACRE</button>
+            <button type="button" class="seg-pill" data-acre="25" aria-pressed="false" data-text="acre_25">ACRE −25 % (≥ 07/2026)</button>
+            <button type="button" class="seg-pill" data-acre="50" aria-pressed="false" data-text="acre_50">ACRE −50 % (&lt; 07/2026)</button>
+          </div>
+        </div>
+
+        <label class="toggle-row" for="vlToggle">
+          <span class="toggle-text">
+            <span data-text="vlLabel">Versement libératoire IR</span>
+            <small id="vlRateHint" class="vl-hint" dir="ltr">+1,0 %</small>
+          </span>
+          <input id="vlToggle" type="checkbox" role="switch">
+        </label>
+      </section>
+
+      <section class="card results-card" aria-live="polite">
+        <div class="hero-metrics">
+          <div class="metric-box primary-metric">
+            <span class="metric-label" data-text="netLabel">Revenu net estimé</span>
+            <output id="netOutput" class="metric-value" dir="ltr">0 €</output>
+          </div>
+          <div class="metric-box">
+            <span class="metric-label" data-text="urssafTotalLabel">Total à payer (URSSAF)</span>
+            <output id="dueOutput" class="metric-value" dir="ltr">0 €</output>
+          </div>
+        </div>
+
+        <dl class="breakdown">
+          <div class="bd-row">
+            <dt id="socialRowLabel">Cotisations sociales</dt>
+            <dd id="socialVal" dir="ltr">0 € <small>(12,30 %)</small></dd>
+          </div>
+          <div class="bd-row">
+            <dt data-text="rowCfp">Formation prof. (CFP)</dt>
+            <dd id="cfpVal" dir="ltr">0 € <small>(0,10 %)</small></dd>
+          </div>
+          <div class="bd-row">
+            <dt data-text="rowVl">Versement libératoire IR</dt>
+            <dd id="vlVal" dir="ltr">—</dd>
+          </div>
+          <div class="bd-row bd-total">
+            <dt data-text="rowTotalRate">Taux global appliqué</dt>
+            <dd id="totalRateVal" dir="ltr">12,40 %</dd>
+          </div>
+        </dl>
+
+        <div id="tvaPanel" class="tva-panel" data-level="safe">
+          <div class="tva-header">
+            <span class="tva-title" data-text="tvaTitle">Franchise de TVA et plafond micro (2026)</span>
+            <span id="tvaProj" class="tva-proj" dir="ltr">0 €</span>
+          </div>
+          <div class="tva-alert" id="tvaStatusText">Sous le seuil de franchise TVA</div>
+          <div class="meter-track" aria-hidden="true">
+            <div id="meterFill" class="meter-fill"></div>
+            <div id="markerBase" class="meter-marker"></div>
+            <div id="markerMajore" class="meter-marker meter-marker-maj"></div>
+          </div>
+          <div class="tva-limits" dir="ltr">
+            <span id="limitBaseText">Seuil TVA : 85 000 €</span>
+            <span id="limitMajoreText">Majoré : 93 500 €</span>
+            <span id="limitMicroText">Micro : 203 100 €</span>
+          </div>
+          <div id="tvaHeadroomText" class="tva-headroom"></div>
+        </div>
+
+        <div class="actions-row">
+          <button id="shareBtn" type="button" class="btn-primary">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <span data-text="shareBtn">Copier / Partager</span>
+          </button>
+          <button id="resetBtn" type="button" class="btn-secondary" data-text="resetBtn">Réinitialiser</button>
+        </div>
+
+        <p class="disclaimer" data-text="disclaimer"></p>
+      </section>
+    </div>
+  </main>
+
+  <dialog aria-labelledby="guide">
+    <form method="dialog">
+      <h2 id="guide" data-text="help">Aide et barèmes</h2>
+      <button id="close" aria-label="Fermer">×</button>
+    </form>
+
+    <section class="guide-section">
+      <h3 data-text="prefTitle">Préférences du calcul</h3>
+      <label class="pref-row" for="cfpMode">
+        <span data-text="cfpModeLabel">CFP BIC Services</span>
+        <select id="cfpMode">
+          <option value="artisan" data-text="cfp_artisan">Artisan · 0,3 %</option>
+          <option value="commercial" data-text="cfp_commercial">Commerçant · 0,1 %</option>
+        </select>
+      </label>
+    </section>
+
+    <section class="guide-section">
+      <h3 data-text="guideRatesTitle">Barèmes URSSAF 2026</h3>
+      <p data-text="guideRatesBody"></p>
+      <h3 data-text="guideAcreTitle">ACRE 1re année</h3>
+      <p data-text="guideAcreBody"></p>
+      <h3 data-text="guideTvaTitle">Seuils TVA et plafonds micro 2026</h3>
+      <p data-text="guideTvaBody"></p>
+      <h3 data-text="guideDisclaimerTitle">Avertissement et confidentialité</h3>
+      <p data-text="guideDisclaimerBody"></p>
+    </section>
+
+    <!-- web:install -->
+    <button id="update" type="button" data-text="checkUpdate" hidden>Rechercher et installer les mises à jour</button>
+    <p data-text="browserUpdates"></p>
+    <span id="updateStatus" role="status"></span>
+    <a id="offline" href="./offline.html" download="fr-auto-entrepreneur.html">
+      <span data-text="download">Télécharger le fichier HTML hors ligne</span> <small dir="ltr">Ctrl+S · ⌘S</small>
+    </a>
+    <p data-text="downloadHelp"></p>
+    <details id="versions">
+      <summary data-text="pastTitle">Historique des versions</summary>
+      <div class="current-version"><span data-text="pastCurrent">Version actuelle</span> <bdi id="activeVersion" dir="ltr"></bdi></div>
+      <p data-text="pastHint"></p>
+      <p id="versionNotice" role="status" hidden></p>
+      <ul id="pastVersions"></ul>
+      <button id="allVersions" type="button" data-text="pastAll" hidden>Voir toutes les versions</button>
+    </details>
+    <h3>iPhone / iPad</h3>
+    <p data-text="installApple"></p>
+    <h3>Android</h3>
+    <p data-text="installAndroid"></p>
+    <p class="directory-link-wrap">
+      <a id="otherApps" href="https://peterkuo.github.io/webApps/" target="_blank" rel="noopener noreferrer" data-text="otherApps">Voir les autres applications de TaiOne ↗</a>
+    </p>
+    <!-- /web:install -->
+
+    <footer>
+      <p data-text="author"></p>
+      <div class="footer-links">
+        <a id="feedback" href="https://peterkuo.github.io/webApps/feedback/?app=fr-auto-entrepreneur&amp;lang=en" target="_blank" rel="noopener noreferrer" data-text="feedback">Signaler un bug / suggestion / idée</a>
+        <a href="./LICENSE" dir="ltr">© 2026 TaiOne · MIT License</a>
+      </div>
+    </footer>
+  </dialog>
+
+  <div id="toast" popover="manual" role="status" aria-live="polite">
+    <span id="toastText"></span>
+    <button id="undoBtn" type="button" class="toast-undo" data-text="undoBtn" hidden>Annuler</button>
+  </div>
+</body>
+</html>
