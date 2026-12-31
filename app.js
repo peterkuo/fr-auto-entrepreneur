@@ -1,102 +1,281 @@
 'use strict';
 
-// Official 2026 French Micro-Entrepreneur constants (URSSAF / impots.gouv.fr / service-public.gouv.fr).
-const RULES_2026 = Object.freeze({
-  bic_vente: {
-    socialRate: 0.123,
-    cfpArtisan: 0.001,
-    cfpCommercial: 0.001,
-    vlRate: 0.01,
-    tvaBase: 85000,
-    tvaMajore: 93500,
-    microCap: 203100
-  },
-  bic_service: {
-    socialRate: 0.212,
-    cfpArtisan: 0.003,
-    cfpCommercial: 0.001,
-    vlRate: 0.017,
-    tvaBase: 37500,
-    tvaMajore: 41250,
-    microCap: 83600
-  },
-  bnc_ssi: {
-    socialRate: 0.256,
-    cfpArtisan: 0.002,
-    cfpCommercial: 0.002,
-    vlRate: 0.022,
-    tvaBase: 37500,
-    tvaMajore: 41250,
-    microCap: 83600
-  },
-  bnc_cipav: {
-    socialRate: 0.232,
-    cfpArtisan: 0.002,
-    cfpCommercial: 0.002,
-    vlRate: 0.022,
-    tvaBase: 37500,
-    tvaMajore: 41250,
-    microCap: 83600
-  }
+// Load the single-repo self-contained calculator-kit bundle and descriptor.
+const _calcKit = typeof CalculatorKit !== 'undefined'
+  ? CalculatorKit
+  : (typeof require === 'function' ? require('./calc-kit.js') : null);
+const _calcDescriptor = typeof CalculatorDescriptor !== 'undefined'
+  ? CalculatorDescriptor
+  : (typeof require === 'function' ? require('./calc-descriptor.js') : null);
+
+if (!_calcKit || !_calcDescriptor) {
+  throw new Error('calculator-kit runtime or descriptor failed to load');
+}
+
+const _engine = _calcKit.createCalculatorEngine(_calcDescriptor);
+const _params2026 = _calcDescriptor.params.fr2026;
+const MAX_CA_MINOR = 1000000000n; // 10,000,000.00 EUR
+
+// Standard R130/R196 legal metadata synchronized with tools/calculator-kit/descriptor.json.
+const LAW_META = Object.freeze({
+  region: _calcDescriptor.LAW_META.region,
+  jurisdiction: _calcDescriptor.LAW_META.jurisdiction,
+  taxYear: _calcDescriptor.LAW_META.taxYear,
+  effectiveFrom: _calcDescriptor.LAW_META.effectiveFrom,
+  effectiveTo: _calcDescriptor.LAW_META.effectiveTo,
+  reviewDue: _calcDescriptor.LAW_META.reviewDue,
+  authority: _calcDescriptor.LAW_META.authority,
+  officialUrl: _calcDescriptor.LAW_META.officialUrl,
+  timeZone: _calcDescriptor.LAW_META.timeZone
 });
 
-const PERIOD_FACTOR = Object.freeze({ monthly: 12, quarterly: 4, annual: 1 });
+// Derived read-only view for backward compatibility with legacy callers and tests.
+const RULES_2026 = Object.freeze(Object.fromEntries(
+  Object.entries(_params2026.categories).map(([catKey, row]) => [
+    catKey,
+    Object.freeze({
+      socialRate: Number(row.socialBps) / 10000,
+      cfpArtisan: Number(row.cfpArtisanPpm) / 1000000,
+      cfpCommercial: Number(row.cfpCommercialPpm) / 1000000,
+      vlRate: Number(row.vlPpm) / 1000000,
+      tvaBase: Number(row.tvaBaseMinor) / 100,
+      tvaMajore: Number(row.tvaMajoreMinor) / 100,
+      microCap: Number(row.microCapMinor) / 100
+    })
+  ])
+));
+
+const VALID_PERIODS = Object.freeze(['monthly', 'quarterly', 'annual']);
+const VALID_ACRES = Object.freeze(['none', '25', '50']);
 const ACRE_DISCOUNT = Object.freeze({ none: 0, '25': 0.25, '50': 0.5 });
 
-function computeUrssaf(input) {
+function checkReviewDue(now = new Date()) {
+  const status = _calcKit.checkLawReviewDue(LAW_META, now);
+  return {
+    due: Boolean(status.due),
+    reviewDue: LAW_META.reviewDue,
+    localDate: status.localDate
+  };
+}
+
+function parseCanonicalCa(raw) {
+  if (raw === undefined || raw === null) return { status: 'missing', minor: null, engineStr: '' };
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw)) return { status: 'invalid', minor: null, engineStr: '' };
+    if (raw < 0) return { status: 'outOfRange', minor: null, engineStr: '' };
+    const text = String(raw);
+    if (/[eE]/.test(text)) {
+      if (raw > 10000000) return { status: 'outOfRange', minor: null, engineStr: '' };
+      return { status: 'invalid', minor: null, engineStr: '' };
+    }
+    raw = text;
+  }
+  if (typeof raw !== 'string') return { status: 'invalid', minor: null, engineStr: '' };
+  const parsed = _calcKit.parseStrictInputNumber(raw, {
+    digits: 2,
+    decimal: '.',
+    allowGrouping: false,
+    allowSpaceGrouping: false,
+    signed: false,
+    min: 0n,
+    max: MAX_CA_MINOR
+  });
+  if (parsed.status !== 'ok') {
+    return { status: parsed.status, minor: null, reason: parsed.reason, engineStr: '' };
+  }
+  return {
+    status: 'ok',
+    minor: parsed.value,
+    engineStr: _calcKit.formatMinorToDecimalString(parsed.value, 2, ',')
+  };
+}
+
+function parseCaByLanguage(raw, lang) {
+  const text = typeof raw === 'string' ? raw : String(raw ?? '');
+  if (!text.trim()) return { status: 'missing', minor: null, engineStr: '', numeric: 0 };
+  const isFr = lang === 'fr';
+  const parsed = _calcKit.parseStrictInputNumber(text, {
+    digits: 2,
+    decimal: isFr ? ',' : '.',
+    group: isFr ? '.' : ',',
+    allowGrouping: !isFr,
+    allowSpaceGrouping: isFr,
+    signed: false,
+    min: 0n,
+    max: MAX_CA_MINOR
+  });
+  if (parsed.status !== 'ok') {
+    return { status: parsed.status, minor: null, reason: parsed.reason, engineStr: '', numeric: null };
+  }
+  const dotStr = _calcKit.formatMinorToDecimalString(parsed.value, 2, '.');
+  return {
+    status: 'ok',
+    minor: parsed.value,
+    engineStr: _calcKit.formatMinorToDecimalString(parsed.value, 2, ','),
+    numeric: Number(dotStr)
+  };
+}
+
+function formatCaForInput(minor, lang) {
+  const decimal = lang === 'fr' ? ',' : '.';
+  const m = typeof minor === 'bigint' ? minor : BigInt(minor);
+  if (m === 0n) return '';
+  if (m % 100n === 0n) return (m / 100n).toString();
+  const full = _calcKit.formatMinorToDecimalString(m, 2, decimal);
+  return full.replace(/0$/, '');
+}
+
+function minorToEurNumber(minor) {
+  return Number(_calcKit.formatMinorToDecimalString(minor, 2, '.'));
+}
+
+function computeUrssaf(input = {}) {
   const cat = Object.hasOwn(RULES_2026, input.cat) ? input.cat : 'bic_vente';
-  const period = Object.hasOwn(PERIOD_FACTOR, input.period) ? input.period : 'monthly';
-  const acre = Object.hasOwn(ACRE_DISCOUNT, input.acre) ? input.acre : 'none';
+  const period = VALID_PERIODS.includes(input.period) ? input.period : 'monthly';
+  const acre = VALID_ACRES.includes(input.acre) ? input.acre : 'none';
   const cfpMode = input.cfpMode === 'commercial' ? 'commercial' : 'artisan';
   const vl = Boolean(input.vl);
-  const rawCa = Number(input.ca);
-  const ca = Number.isFinite(rawCa) && rawCa > 0 ? Math.min(rawCa, 10000000) : 0;
 
-  const rule = RULES_2026[cat];
-  const discount = ACRE_DISCOUNT[acre];
-  const effectiveSocialRate = rule.socialRate * (1 - discount);
-  const cfpRate = cfpMode === 'commercial' ? rule.cfpCommercial : rule.cfpArtisan;
-  const vlRate = vl ? rule.vlRate : 0;
-  const totalRate = effectiveSocialRate + cfpRate + vlRate;
+  const caCheck = parseCanonicalCa(input.ca);
+  if (caCheck.status !== 'ok') {
+    return {
+      valid: false,
+      status: caCheck.status,
+      errorField: 'ca',
+      cat,
+      period,
+      acre,
+      cfpMode,
+      vl,
+      ca: null,
+      discount: ACRE_DISCOUNT[acre],
+      effectiveSocialRate: null,
+      cfpRate: null,
+      vlRate: null,
+      totalRate: null,
+      socialDue: null,
+      cfpDue: null,
+      vlDue: null,
+      totalDue: null,
+      net: null,
+      annualCA: null,
+      tvaBase: RULES_2026[cat].tvaBase,
+      tvaMajore: RULES_2026[cat].tvaMajore,
+      microCap: RULES_2026[cat].microCap,
+      tvaLevel: null,
+      tvaPctOfBase: null,
+      headroomBase: null,
+      ceilingEur: RULES_2026[cat].microCap,
+      withinMicroCap: null
+    };
+  }
 
-  const socialDue = Math.round(ca * effectiveSocialRate * 100) / 100;
-  const cfpDue = Math.round(ca * cfpRate * 100) / 100;
-  const vlDue = Math.round(ca * vlRate * 100) / 100;
-  const totalDue = Math.round((socialDue + cfpDue + vlDue) * 100) / 100;
-  const net = Math.max(0, Math.round((ca - totalDue) * 100) / 100);
+  const evalRes = _engine.evaluate({
+    cat,
+    period,
+    ca: caCheck.engineStr,
+    acre,
+    vl,
+    cfpMode
+  });
+  if (!evalRes.actionsAllowed || !evalRes.snapshot) {
+    return {
+      valid: false,
+      status: evalRes.status,
+      errorField: evalRes.errorField || 'ca',
+      cat,
+      period,
+      acre,
+      cfpMode,
+      vl,
+      ca: null,
+      discount: ACRE_DISCOUNT[acre],
+      effectiveSocialRate: null,
+      cfpRate: null,
+      vlRate: null,
+      totalRate: null,
+      socialDue: null,
+      cfpDue: null,
+      vlDue: null,
+      totalDue: null,
+      net: null,
+      annualCA: null,
+      tvaBase: RULES_2026[cat].tvaBase,
+      tvaMajore: RULES_2026[cat].tvaMajore,
+      microCap: RULES_2026[cat].microCap,
+      tvaLevel: null,
+      tvaPctOfBase: null,
+      headroomBase: null,
+      ceilingEur: RULES_2026[cat].microCap,
+      withinMicroCap: null
+    };
+  }
 
-  const annualCA = Math.round(ca * PERIOD_FACTOR[period] * 100) / 100;
-  let tvaLevel = 'safe';
-  if (annualCA > rule.microCap) tvaLevel = 'micro';
-  else if (annualCA > rule.tvaMajore) tvaLevel = 'majore';
-  else if (annualCA > rule.tvaBase) tvaLevel = 'base';
-  else if (annualCA >= rule.tvaBase * 0.8 && annualCA > 0) tvaLevel = 'near';
-
+  const o = evalRes.snapshot.outputs;
   return {
+    valid: true,
+    status: 'ok',
+    errorField: null,
+    ruleSetId: evalRes.ruleSetId,
     cat,
     period,
     acre,
     cfpMode,
     vl,
-    ca,
-    discount,
-    effectiveSocialRate,
-    cfpRate,
-    vlRate,
-    totalRate,
-    socialDue,
-    cfpDue,
-    vlDue,
-    totalDue,
-    net,
-    annualCA,
-    tvaBase: rule.tvaBase,
-    tvaMajore: rule.tvaMajore,
-    microCap: rule.microCap,
-    tvaLevel,
-    tvaPctOfBase: rule.tvaBase > 0 ? Math.round((annualCA / rule.tvaBase) * 100) : 0,
-    headroomBase: Math.max(0, Math.round(rule.tvaBase - annualCA))
+    ca: minorToEurNumber(o.checkedCaMinor),
+    discount: ACRE_DISCOUNT[acre],
+    effectiveSocialPpm: Number(o.effectiveSocialPpm),
+    cfpPpm: Number(o.cfpPpm),
+    vlPpm: Number(o.vlPpm),
+    totalRatePpm: Number(o.totalRatePpm),
+    effectiveSocialRate: Number(o.effectiveSocialPpm) / 1000000,
+    cfpRate: Number(o.cfpPpm) / 1000000,
+    vlRate: Number(o.vlPpm) / 1000000,
+    totalRate: Number(o.totalRatePpm) / 1000000,
+    socialDueMinor: o.socialDueMinor.toString(),
+    cfpDueMinor: o.cfpDueMinor.toString(),
+    vlDueMinor: o.vlDueMinor.toString(),
+    totalDueMinor: o.totalDueMinor.toString(),
+    netMinor: o.netMinor.toString(),
+    annualCaMinor: o.annualCaMinor.toString(),
+    socialDue: minorToEurNumber(o.socialDueMinor),
+    cfpDue: minorToEurNumber(o.cfpDueMinor),
+    vlDue: minorToEurNumber(o.vlDueMinor),
+    totalDue: minorToEurNumber(o.totalDueMinor),
+    net: minorToEurNumber(o.netMinor),
+    annualCA: minorToEurNumber(o.annualCaMinor),
+    tvaBase: Number(o.tvaBaseMinor) / 100,
+    tvaMajore: Number(o.tvaMajoreMinor) / 100,
+    microCap: Number(o.microCapMinor) / 100,
+    ceilingEur: Number(o.ceilingEur),
+    withinMicroCap: Boolean(o.withinMicroCap),
+    tvaLevel: o.tvaLevel,
+    tvaPctOfBase: Number(o.tvaPctOfBase),
+    headroomBase: Number(o.headroomBaseEur)
   };
+}
+
+async function copyWithSelection(text) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+  } catch { /* Fall back to hidden textarea selection below. */ }
+  const field = document.createElement('textarea');
+  const focus = document.activeElement;
+  field.value = text;
+  field.readOnly = true;
+  field.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+  try {
+    (document.querySelector('dialog:modal') || document.body).append(field);
+    field.focus({ preventScroll: true });
+    field.select();
+    if (!document.execCommand('copy')) throw new Error('Copy unavailable');
+  } finally {
+    field.remove();
+    focus?.focus({ preventScroll: true });
+  }
 }
 
 if (typeof document !== 'undefined') {
@@ -108,9 +287,22 @@ if (typeof document !== 'undefined') {
   const toast = el('toast');
   const toastText = el('toastText');
   const undoBtn = el('undoBtn');
+  const caInput = el('caInput');
+  const caError = el('caError');
+  const shareBtn = el('shareBtn');
+  const lawReviewNotice = el('lawReviewNotice');
+
+  const DERIVED_OUTPUT_IDS = [
+    'netOutput',
+    'dueOutput',
+    'totalRateVal',
+    'tvaProj',
+    'tvaHeadroomText'
+  ];
 
   let toastTimer = 0;
   let undoSnapshot = null;
+  let invalidDraft = null; // { raw: string, status: 'invalid' | 'outOfRange' }
 
   const DEFAULT_STATE = Object.freeze({
     schemaVersion: 1,
@@ -154,12 +346,12 @@ if (typeof document !== 'undefined') {
     const base = { ...DEFAULT_STATE };
     if (saved && typeof saved === 'object') {
       if (Object.hasOwn(RULES_2026, saved.cat)) base.cat = saved.cat;
-      if (Object.hasOwn(PERIOD_FACTOR, saved.period)) base.period = saved.period;
-      if (Object.hasOwn(ACRE_DISCOUNT, saved.acre)) base.acre = saved.acre;
+      if (VALID_PERIODS.includes(saved.period)) base.period = saved.period;
+      if (VALID_ACRES.includes(saved.acre)) base.acre = saved.acre;
       if (saved.cfpMode === 'commercial' || saved.cfpMode === 'artisan') base.cfpMode = saved.cfpMode;
       if (typeof saved.vl === 'boolean') base.vl = saved.vl;
-      const numCa = Number(saved.ca);
-      if (Number.isFinite(numCa) && numCa >= 0 && numCa <= 10000000) base.ca = numCa;
+      const caCheck = parseCanonicalCa(saved.ca);
+      if (caCheck.status === 'ok') base.ca = minorToEurNumber(caCheck.minor);
     }
     if (location.hash && location.hash.length > 1) {
       const hp = new URLSearchParams(location.hash.slice(1));
@@ -169,20 +361,29 @@ if (typeof document !== 'undefined') {
       const hVl = hp.get('vl');
       const hCa = hp.get('ca');
       if (Object.hasOwn(RULES_2026, hCat)) base.cat = hCat;
-      if (Object.hasOwn(PERIOD_FACTOR, hPeriod)) base.period = hPeriod;
-      if (Object.hasOwn(ACRE_DISCOUNT, hAcre)) base.acre = hAcre;
+      if (VALID_PERIODS.includes(hPeriod)) base.period = hPeriod;
+      if (VALID_ACRES.includes(hAcre)) base.acre = hAcre;
       if (hVl === '1' || hVl === '0') base.vl = hVl === '1';
       if (hCa !== null && hCa !== '') {
-        const n = Number(hCa);
-        if (Number.isFinite(n) && n >= 0 && n <= 10000000) base.ca = n;
+        const caCheck = parseCanonicalCa(hCa);
+        if (caCheck.status === 'ok') base.ca = minorToEurNumber(caCheck.minor);
       }
     }
     return base;
   }
 
   function saveState(s) {
+    // Persist backward-compatible schemaVersion: 1 numeric JSON payload for lossless rollback.
     try {
-      localStorage.setItem(stateKey, JSON.stringify({ ...s, schemaVersion: 1 }));
+      localStorage.setItem(stateKey, JSON.stringify({
+        schemaVersion: 1,
+        cat: s.cat,
+        period: s.period,
+        ca: s.ca,
+        acre: s.acre,
+        vl: Boolean(s.vl),
+        cfpMode: s.cfpMode
+      }));
     } catch {}
   }
 
@@ -209,41 +410,108 @@ if (typeof document !== 'undefined') {
     }).format(val);
   }
 
-  function formatPct(rate, lang) {
+  function formatPctFromPpm(ppm, lang) {
     const loc = lang === 'fr' ? 'fr-FR' : 'en-GB';
+    const pct = ppm / 10000;
+    const digits = ppm % 100 === 0 ? 2 : 3;
     return new Intl.NumberFormat(loc, {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2
-    }).format(rate * 100) + ' %';
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits
+    }).format(pct) + (lang === 'fr' ? '\u00a0%' : '%');
   }
 
   function tpl(str, vars) {
     return String(str || '').replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
   }
 
+  function syncCaDisplay(lang) {
+    const caCheck = parseCanonicalCa(state.ca);
+    caInput.value = caCheck.status === 'ok' ? formatCaForInput(caCheck.minor, lang) : '';
+  }
+
+  function setBreakdownText(id, amountText, suffixText) {
+    const node = el(id);
+    if (!node) return;
+    if (!suffixText) {
+      node.textContent = amountText;
+      return;
+    }
+    const rateEl = document.createElement('small');
+    rateEl.textContent = suffixText;
+    node.replaceChildren(document.createTextNode(amountText + ' '), rateEl);
+  }
+
+  function updateLawReviewBanner(t) {
+    if (!lawReviewNotice) return;
+    const dueInfo = checkReviewDue(new Date());
+    if (dueInfo.due) {
+      lawReviewNotice.textContent = tpl(t.lawReviewDueBanner, {
+        year: LAW_META.taxYear,
+        date: dueInfo.reviewDue
+      });
+      lawReviewNotice.hidden = false;
+    } else {
+      lawReviewNotice.textContent = '';
+      lawReviewNotice.hidden = true;
+    }
+  }
+
   function render() {
     const lang = activeLang();
     const t = messages[lang] || messages.en;
-    const res = computeUrssaf(state);
+    updateLawReviewBanner(t);
 
     for (const btn of document.querySelectorAll('[data-cat]')) {
-      btn.setAttribute('aria-pressed', String(btn.dataset.cat === res.cat));
+      btn.setAttribute('aria-pressed', String(btn.dataset.cat === state.cat));
     }
     for (const btn of document.querySelectorAll('[data-period]')) {
-      btn.setAttribute('aria-pressed', String(btn.dataset.period === res.period));
+      btn.setAttribute('aria-pressed', String(btn.dataset.period === state.period));
     }
     for (const btn of document.querySelectorAll('[data-acre]')) {
-      btn.setAttribute('aria-pressed', String(btn.dataset.acre === res.acre));
+      btn.setAttribute('aria-pressed', String(btn.dataset.acre === state.acre));
+    }
+    el('vlToggle').checked = Boolean(state.vl);
+    el('cfpMode').value = state.cfpMode;
+    el('vlRateHint').textContent = t['vlHint_' + state.cat];
+
+    const panel = el('tvaPanel');
+    const rule = RULES_2026[state.cat] || RULES_2026.bic_vente;
+
+    if (invalidDraft) {
+      caInput.setAttribute('aria-invalid', 'true');
+      caError.textContent = invalidDraft.status === 'outOfRange' ? t.caErrorRange : t.caErrorInvalid;
+      caError.hidden = false;
+      shareBtn.disabled = true;
+
+      _calcKit.retractDerivedOutputs(DERIVED_OUTPUT_IDS, { placeholder: '—', doc: document });
+      el('socialRowLabel').textContent = state.acre !== 'none'
+        ? tpl(t.rowSocialAcre, { pct: Math.round(ACRE_DISCOUNT[state.acre] * 100) })
+        : t.rowSocial;
+      setBreakdownText('socialVal', '—', '');
+      setBreakdownText('cfpVal', '—', '');
+      setBreakdownText('vlVal', '—', '');
+
+      panel.dataset.level = 'invalid';
+      el('tvaStatusText').textContent = t.tvaStatusInvalid;
+      el('meterFill').style.width = '0%';
+      el('markerBase').style.left = ((rule.tvaBase / rule.microCap) * 100).toFixed(1) + '%';
+      el('markerMajore').style.left = ((rule.tvaMajore / rule.microCap) * 100).toFixed(1) + '%';
+      el('limitBaseText').textContent = tpl(t.tvaLimitBase, { limit: formatEuro(rule.tvaBase, lang) });
+      el('limitMajoreText').textContent = tpl(t.tvaLimitMajore, { limit: formatEuro(rule.tvaMajore, lang) });
+      el('limitMicroText').textContent = tpl(t.tvaLimitMicro, { limit: formatEuro(rule.microCap, lang) });
+      return;
     }
 
-    const caInput = el('caInput');
+    caInput.removeAttribute('aria-invalid');
+    caError.textContent = '';
+    caError.hidden = true;
+    shareBtn.disabled = false;
+
     if (document.activeElement !== caInput) {
-      caInput.value = res.ca > 0 ? String(res.ca) : '';
+      syncCaDisplay(lang);
     }
-    el('vlToggle').checked = res.vl;
-    el('cfpMode').value = res.cfpMode;
-    el('vlRateHint').textContent = t['vlHint_' + res.cat];
 
+    const res = computeUrssaf(state);
     el('netOutput').textContent = formatEuro(res.net, lang);
     el('dueOutput').textContent = formatEuro(res.totalDue, lang);
 
@@ -251,34 +519,19 @@ if (typeof document !== 'undefined') {
     socialLabel.textContent = res.discount > 0
       ? tpl(t.rowSocialAcre, { pct: Math.round(res.discount * 100) })
       : t.rowSocial;
-    el('socialVal').innerHTML = '';
-    el('socialVal').append(document.createTextNode(formatEuro(res.socialDue, lang) + ' '));
-    const sRateEl = document.createElement('small');
-    sRateEl.textContent = '(' + formatPct(res.effectiveSocialRate, lang) + ')';
-    el('socialVal').append(sRateEl);
+    setBreakdownText('socialVal', formatEuro(res.socialDue, lang), '(' + formatPctFromPpm(res.effectiveSocialPpm, lang) + ')');
+    setBreakdownText('cfpVal', formatEuro(res.cfpDue, lang), '(' + formatPctFromPpm(res.cfpPpm, lang) + ')');
 
-    el('cfpVal').innerHTML = '';
-    el('cfpVal').append(document.createTextNode(formatEuro(res.cfpDue, lang) + ' '));
-    const cRateEl = document.createElement('small');
-    cRateEl.textContent = '(' + formatPct(res.cfpRate, lang) + ')';
-    el('cfpVal').append(cRateEl);
-
-    el('vlVal').innerHTML = '';
     if (res.vl) {
-      el('vlVal').append(document.createTextNode(formatEuro(res.vlDue, lang) + ' '));
-      const vRateEl = document.createElement('small');
-      vRateEl.textContent = '(' + formatPct(res.vlRate, lang) + ')';
-      el('vlVal').append(vRateEl);
+      setBreakdownText('vlVal', formatEuro(res.vlDue, lang), '(' + formatPctFromPpm(res.vlPpm, lang) + ')');
     } else {
       const offEl = document.createElement('small');
       offEl.textContent = t.rowVlOff;
-      el('vlVal').append(offEl);
+      el('vlVal').replaceChildren(offEl);
     }
 
-    el('totalRateVal').textContent = formatPct(res.totalRate, lang);
+    el('totalRateVal').textContent = formatPctFromPpm(res.totalRatePpm, lang);
 
-    // TVA & Micro Ceiling panel
-    const panel = el('tvaPanel');
     panel.dataset.level = res.tvaLevel;
     el('tvaProj').textContent = res.period === 'annual'
       ? tpl(t.tvaAnnualDirect, { amount: formatEuro(res.annualCA, lang) })
@@ -325,6 +578,7 @@ if (typeof document !== 'undefined') {
       const params = new URLSearchParams({ app: 'fr-auto-entrepreneur', v: ver, lang: code });
       fb.setAttribute('href', 'https://peterkuo.github.io/webApps/feedback/?' + params.toString());
     }
+    if (!invalidDraft) syncCaDisplay(code);
     render();
   }
 
@@ -335,7 +589,9 @@ if (typeof document !== 'undefined') {
   }
 
   language.addEventListener('change', () => {
+    const prevLang = activeLang();
     choice = matchLanguage(language.value);
+    const nextLang = activeLang();
     try {
       if (choice) localStorage.setItem(langKey, choice);
       else localStorage.removeItem(langKey);
@@ -344,6 +600,18 @@ if (typeof document !== 'undefined') {
       const url = new URL(location.href);
       url.searchParams.delete('lang');
       history.replaceState(null, '', url);
+    }
+    // Keep a valid draft aligned with the new locale separator rules when switching fr <-> en.
+    if (invalidDraft) {
+      const reparsed = parseCaByLanguage(invalidDraft.raw, nextLang);
+      if (reparsed.status === 'ok') {
+        invalidDraft = null;
+        state = { ...state, ca: reparsed.numeric };
+        saveState(state);
+        caInput.value = formatCaForInput(reparsed.minor, nextLang);
+      }
+    } else if (prevLang !== nextLang) {
+      syncCaDisplay(nextLang);
     }
     translate();
   });
@@ -362,14 +630,25 @@ if (typeof document !== 'undefined') {
     btn.addEventListener('click', () => updateState({ acre: btn.dataset.acre }));
   }
 
-  el('caInput').addEventListener('input', e => {
-    const val = Number(e.target.value);
-    updateState({ ca: Number.isFinite(val) && val > 0 ? Math.min(val, 10000000) : 0 });
+  caInput.addEventListener('input', e => {
+    const raw = e.target.value;
+    const parsed = parseCaByLanguage(raw, activeLang());
+    if (parsed.status === 'missing') {
+      invalidDraft = null;
+      updateState({ ca: 0 });
+    } else if (parsed.status === 'ok') {
+      invalidDraft = null;
+      updateState({ ca: parsed.numeric });
+    } else {
+      invalidDraft = { raw, status: parsed.status === 'outOfRange' ? 'outOfRange' : 'invalid' };
+      render();
+    }
   });
 
   el('sampleBtn').addEventListener('click', () => {
+    invalidDraft = null;
     updateState({ ca: 3500 });
-    el('caInput').value = '3500';
+    caInput.value = '3500';
   });
 
   el('vlToggle').addEventListener('change', e => {
@@ -382,15 +661,19 @@ if (typeof document !== 'undefined') {
 
   el('resetBtn').addEventListener('click', () => {
     const prev = { ...state };
+    const prevDraft = invalidDraft ? { ...invalidDraft } : null;
     const t = messages[activeLang()];
+    invalidDraft = null;
     state = { ...DEFAULT_STATE };
     saveState(state);
-    el('caInput').value = '';
+    caInput.value = '';
     render();
     showToast(t.resetToast, 4000, () => {
       state = prev;
+      invalidDraft = prevDraft;
       saveState(state);
-      el('caInput').value = state.ca > 0 ? String(state.ca) : '';
+      if (prevDraft) caInput.value = prevDraft.raw;
+      else syncCaDisplay(activeLang());
       render();
     });
   });
@@ -408,10 +691,12 @@ if (typeof document !== 'undefined') {
     }
   });
 
-  el('shareBtn').addEventListener('click', async () => {
+  shareBtn.addEventListener('click', async () => {
+    if (invalidDraft) return;
     const lang = activeLang();
     const t = messages[lang];
     const res = computeUrssaf(state);
+    if (!res.valid) return;
     const hash = new URLSearchParams({
       cat: res.cat,
       ca: String(res.ca),
@@ -425,7 +710,7 @@ if (typeof document !== 'undefined') {
     const summary = [
       `${t.appName} (${t['cat_' + res.cat]})`,
       `CA (${t['period_' + res.period]}): ${formatEuro(res.ca, lang)}`,
-      `${t.urssafTotalLabel}: ${formatEuro(res.totalDue, lang)} (${formatPct(res.totalRate, lang)})`,
+      `${t.urssafTotalLabel}: ${formatEuro(res.totalDue, lang)} (${formatPctFromPpm(res.totalRatePpm, lang)})`,
       `${t.netLabel}: ${formatEuro(res.net, lang)}`,
       shareUrl
     ].join('\n');
@@ -437,9 +722,9 @@ if (typeof document !== 'undefined') {
         shared = true;
       } catch {}
     }
-    if (!shared && navigator.clipboard?.writeText) {
+    if (!shared) {
       try {
-        await navigator.clipboard.writeText(summary);
+        await copyWithSelection(summary);
         shared = true;
       } catch {}
     }
@@ -449,9 +734,10 @@ if (typeof document !== 'undefined') {
   el('errorResetBtn').addEventListener('click', () => {
     try { localStorage.removeItem(stateKey); } catch {}
     try { localStorage.removeItem(langKey); } catch {}
+    invalidDraft = null;
     state = { ...DEFAULT_STATE };
     choice = undefined;
-    el('caInput').value = '';
+    caInput.value = '';
     const banner = el('errorFallback');
     if (banner) banner.hidden = true;
     translate();
@@ -470,9 +756,11 @@ if (typeof document !== 'undefined') {
     }
   });
 
-  // Expose pure calculation check for automated tests and site update guard.
-  window.__urssafCanApplyUpdate = () => state.ca === 0;
+  // Expose site update guard so installed app never reloads over active work or invalid draft.
+  window.__urssafCanApplyUpdate = () => !invalidDraft && state.ca === 0;
   translate();
 }
 
-if (typeof module !== 'undefined') module.exports = { RULES_2026, computeUrssaf };
+if (typeof module !== 'undefined') {
+  module.exports = { LAW_META, RULES_2026, computeUrssaf, checkReviewDue };
+}

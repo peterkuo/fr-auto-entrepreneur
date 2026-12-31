@@ -1,0 +1,602 @@
+{
+  "schemaVersion": "1.0.0",
+  "appId": "fr-auto-entrepreneur",
+  "cases": [
+    {
+      "id": "FR-AE-LAW-SPEC-C1-BNC-SSI-50K",
+      "kind": "normal",
+      "origin": "official-example",
+      "ruleVersion": "fr-urssaf-2026",
+      "sourceRefs": [
+        "LAW-SPEC-Case-1",
+        "URSSAF-2026"
+      ],
+      "input": {
+        "cat": "bnc_ssi",
+        "period": "annual",
+        "ca": "50000",
+        "acre": "none",
+        "vl": false,
+        "cfpMode": "artisan"
+      },
+      "expected": {
+        "socialDueMinor": "1280000",
+        "cfpDueMinor": "10000",
+        "vlDueMinor": "0",
+        "totalDueMinor": "1290000",
+        "netMinor": "3710000",
+        "ceilingEur": "83600",
+        "withinMicroCap": true,
+        "tvaLevel": "majore"
+      },
+      "derivation": [
+        "BNC SSI 2026 social rate = 25.6%; 50,000 * 0.256 = 12,800.00 EUR (1280000 cents)",
+        "CFP BNC = 0.2%; 50,000 * 0.002 = 100.00 EUR (10000 cents); VL disabled = 0",
+        "Total due = 12,900.00 EUR; Net = 50,000 - 12,900 = 37,100.00 EUR",
+        "Annual CA 50,000 EUR > TVA majore 41,250 EUR and <= micro cap 83,600 EUR -> majore, withinMicroCap=true"
+      ]
+    },
+    {
+      "id": "FR-AE-LAW-SPEC-C2-BIC-SVC-50K",
+      "kind": "normal",
+      "origin": "official-example",
+      "ruleVersion": "fr-urssaf-2026",
+      "sourceRefs": [
+        "LAW-SPEC-Case-2",
+        "URSSAF-2026"
+      ],
+      "input": {
+        "cat": "bic_service",
+        "period": "annual",
+        "ca": "50000",
+        "acre": "none",
+        "vl": false,
+        "cfpMode": "artisan"
+      },
+      "expected": {
+        "socialDueMinor": "1060000",
+        "cfpDueMinor": "15000",
+        "totalDueMinor": "1075000",
+        "netMinor": "3925000",
+        "ceilingEur": "83600",
+        "withinMicroCap": true,
+        "tvaLevel": "majore"
+      },
+      "derivation": [
+        "BIC Services 2026 social rate = 21.2%; 50,000 * 0.212 = 10,600.00 EUR",
+        "CFP BIC Services Artisan = 0.3%; 50,000 * 0.003 = 150.00 EUR",
+        "Total due = 10,750.00 EUR; Net = 39,250.00 EUR; within 83,600 EUR cap"
+      ]
+    },
+    {
+      "id": "FR-AE-LAW-SPEC-C3-BIC-VENTE-100K",
+      "kind": "normal",
+      "origin": "official-example",
+      "ruleVersion": "fr-urssaf-2026",
+      "sourceRefs": [
+        "LAW-SPEC-Case-3",
+        "URSSAF-2026",
+        "Service-Public-F23267"
+      ],
+      "input": {
+        "cat": "bic_vente",
+        "period": "annual",
+        "ca": "100000",
+        "acre": "none",
+        "vl": false,
+        "cfpMode": "artisan"
+      },
+      "expected": {
+        "socialDueMinor": "1230000",
+        "cfpDueMinor": "10000",
+        "totalDueMinor": "1240000",
+        "netMinor": "8760000",
+        "ceilingEur": "203100",
+        "withinMicroCap": true,
+        "tvaLevel": "majore"
+      },
+      "derivation": [
+        "BIC Sales 2026 social rate = 12.3%; 100,000 * 0.123 = 12,300.00 EUR",
+        "CFP commercial sales = 0.1%; 100,000 * 0.001 = 100.00 EUR",
+        "Annual CA 100,000 > TVA majore 93,500 and <= 2026-2028 micro cap 203,100 -> majore, withinMicroCap=true"
+      ]
+    },
+    {
+      "id": "FR-AE-LAW-SPEC-C4-BNC-SSI-50K-ACRE50",
+      "kind": "normal",
+      "origin": "official-example",
+      "ruleVersion": "fr-urssaf-2026",
+      "sourceRefs": [
+        "LAW-SPEC-Case-4",
+        "URSSAF-2026"
+      ],
+      "input": {
+        "cat": "bnc_ssi",
+        "period": "annual",
+        "ca": "50000",
+        "acre": "50",
+        "vl": false,
+        "cfpMode": "artisan"
+      },
+      "expected": {
+        "effectiveSocialPpm": "128000",
+        "socialDueMinor": "640000",
+        "cfpDueMinor": "10000",
+        "totalDueMinor": "650000",
+        "netMinor": "4350000"
+      },
+      "derivation": [
+        "Pre-July 2026 ACRE halves social rate only: 25.6% * 50% = 12.8% (128000 ppm)",
+        "50,000 * 0.128 = 6,400.00 EUR social; CFP remains unreduced 50,000 * 0.002 = 100.00 EUR",
+        "Total due = 6,500.00 EUR; Net = 43,500.00 EUR"
+      ]
+    },
+    {
+      "id": "FR-AE-LAW-SPEC-C5-BNC-SSI-80K-CEILING",
+      "kind": "boundary",
+      "origin": "official-example",
+      "ruleVersion": "fr-urssaf-2026",
+      "sourceRefs": [
+        "LAW-SPEC-Case-5",
+        "URSSAF-2026",
+        "Service-Public-F23267"
+      ],
+      "input": {
+        "cat": "bnc_ssi",
+        "period": "annual",
+        "ca": "80000",
+        "acre": "none",
+        "vl": false,
+        "cfpMode": "artisan"
+      },
+      "expected": {
+        "ceilingEur": "83600",
+        "withinMicroCap": true,
+        "socialDueMinor": "2048000",
+        "cfpDueMinor": "16000",
+        "totalDueMinor": "2064000",
+        "netMinor": "5936000",
+        "tvaLevel": "majore"
+      },
+      "derivation": [
+        "2026-2028 revalued BNC/services micro cap = 83,600 EUR; 80,000 <= 83,600 -> withinMicroCap=true",
+        "80,000 * 0.256 = 20,480.00 EUR social; 80,000 * 0.002 = 160.00 EUR CFP; total = 20,640.00 EUR"
+      ]
+    },
+    {
+      "id": "FR-AE-BIC-VENTE-MONTHLY-3500",
+      "kind": "normal",
+      "origin": "historical-regression",
+      "ruleVersion": "fr-urssaf-2026",
+      "sourceRefs": [
+        "URSSAF-2026",
+        "fr-auto-entrepreneur/tools/verify.mjs"
+      ],
+      "input": {
+        "cat": "bic_vente",
+        "period": "monthly",
+        "ca": "3500",
+        "acre": "none",
+        "vl": false,
+        "cfpMode": "artisan"
+      },
+      "expected": {
+        "socialDueMinor": "43050",
+        "cfpDueMinor": "350",
+        "totalDueMinor": "43400",
+        "netMinor": "306600",
+        "annualCaMinor": "4200000",
+        "tvaLevel": "safe",
+        "headroomBaseEur": "43000"
+      },
+      "derivation": [
+        "Monthly CA 3,500 EUR * 12 = 42,000 EUR annualized (< 80% of 85,000 = 68,000 -> safe)",
+        "Social 12.3%: 3,500 * 0.123 = 430.50 EUR; CFP 0.1%: 3.50 EUR; Total = 434.00 EUR; Net = 3,066.00 EUR",
+        "Headroom before 85,000 EUR TVA threshold = 85,000 - 42,000 = 43,000 EUR"
+      ]
+    },
+    {
+      "id": "FR-AE-BNC-SSI-ANNUAL-30K-ACRE25-VL",
+      "kind": "normal",
+      "origin": "independent-hand-calculation",
+      "ruleVersion": "fr-urssaf-2026",
+      "sourceRefs": [
+        "URSSAF-ACRE-2026-07",
+        "impots.gouv.fr-VL"
+      ],
+      "input": {
+        "cat": "bnc_ssi",
+        "period": "annual",
+        "ca": "30000",
+        "acre": "25",
+        "vl": true,
+        "cfpMode": "artisan"
+      },
+      "expected": {
+        "effectiveSocialPpm": "192000",
+        "totalRatePpm": "216000",
+        "socialDueMinor": "576000",
+        "cfpDueMinor": "6000",
+        "vlDueMinor": "66000",
+        "totalDueMinor": "648000",
+        "netMinor": "2352000",
+        "tvaLevel": "near",
+        "tvaPctOfBase": "80",
+        "headroomBaseEur": "7500"
+      },
+      "derivation": [
+        "Post-July 2026 ACRE -25% reduces BNC SSI 25.6% by 25%: 25.6% * 0.75 = 19.2% (192000 ppm)",
+        "CFP (0.2%) and Versement liberatoire BNC (2.2%) are not discounted -> total rate 21.6%",
+        "30,000 * 0.192 = 5,760.00; 30,000 * 0.002 = 60.00; 30,000 * 0.022 = 660.00; Total = 6,480.00; Net = 23,520.00",
+        "30,000 / 37,500 = exactly 80% -> near, headroom = 7,500 EUR"
+      ]
+    },
+    {
+      "id": "FR-AE-BIC-SVC-COMM-39K-ACRE50",
+      "kind": "normal",
+      "origin": "independent-hand-calculation",
+      "ruleVersion": "fr-urssaf-2026",
+      "sourceRefs": [
+        "URSSAF-2026",
+        "CFP-Commercial-0.1%"
+      ],
+      "input": {
+        "cat": "bic_service",
+        "period": "annual",
+        "ca": "39000",
+        "acre": "50",
+        "vl": false,
+        "cfpMode": "commercial"
+      },
+      "expected": {
+        "effectiveSocialPpm": "106000",
+        "cfpPpm": "1000",
+        "socialDueMinor": "413400",
+        "cfpDueMinor": "3900",
+        "totalDueMinor": "417300",
+        "netMinor": "3482700",
+        "tvaLevel": "base",
+        "headroomBaseEur": "0"
+      },
+      "derivation": [
+        "BIC Services ACRE -50%: 21.2% * 0.5 = 10.6%; 39,000 * 0.106 = 4,134.00 EUR",
+        "Commercial CFP 0.1%: 39,000 * 0.001 = 39.00 EUR; Total = 4,173.00 EUR; Net = 34,827.00 EUR",
+        "37,500 < 39,000 <= 41,250 -> tvaLevel=base, headroom=0"
+      ]
+    },
+    {
+      "id": "FR-AE-BNC-CIPAV-90K-OVER-MICRO",
+      "kind": "boundary",
+      "origin": "independent-hand-calculation",
+      "ruleVersion": "fr-urssaf-2026",
+      "sourceRefs": [
+        "URSSAF-2026",
+        "Service-Public-F23267"
+      ],
+      "input": {
+        "cat": "bnc_cipav",
+        "period": "annual",
+        "ca": "90000",
+        "acre": "none",
+        "vl": false,
+        "cfpMode": "artisan"
+      },
+      "expected": {
+        "effectiveSocialPpm": "232000",
+        "socialDueMinor": "2088000",
+        "cfpDueMinor": "18000",
+        "totalDueMinor": "2106000",
+        "netMinor": "6894000",
+        "withinMicroCap": false,
+        "tvaLevel": "micro"
+      },
+      "derivation": [
+        "BNC CIPAV 2026 social rate = 23.2%; 90,000 * 0.232 = 20,880.00 EUR",
+        "CFP BNC = 0.2%; 90,000 * 0.002 = 180.00 EUR; Total = 21,060.00 EUR; Net = 68,940.00 EUR",
+        "90,000 > 83,600 -> withinMicroCap=false, tvaLevel=micro"
+      ]
+    },
+    {
+      "id": "FR-AE-BIC-VENTE-20EUR-ACRE25-HALF-UP",
+      "kind": "boundary",
+      "origin": "independent-hand-calculation",
+      "ruleVersion": "fr-urssaf-2026",
+      "sourceRefs": [
+        "URSSAF-ACRE-2026-07",
+        "HALF_UP-Exact-Rounding"
+      ],
+      "input": {
+        "cat": "bic_vente",
+        "period": "monthly",
+        "ca": "20",
+        "acre": "25",
+        "vl": false,
+        "cfpMode": "artisan"
+      },
+      "expected": {
+        "effectiveSocialPpm": "92250",
+        "socialDueMinor": "185",
+        "cfpDueMinor": "2",
+        "totalDueMinor": "187",
+        "netMinor": "1813"
+      },
+      "derivation": [
+        "Exact reduced rate: 12.3% * 75% = 9.225% (92250 ppm, no bps truncation)",
+        "20.00 EUR = 2000 cents; 2000 * 92250 / 1,000,000 = 184.5 cents exact -> HALF_UP = 185 cents (1.85 EUR)",
+        "CFP 0.1%: 2000 * 1000 / 1,000,000 = 2 cents (0.02 EUR); Total = 1.87 EUR; Net = 18.13 EUR"
+      ]
+    },
+    {
+      "id": "FR-AE-BIC-VENTE-QUARTERLY-50775-MICRO",
+      "kind": "boundary",
+      "origin": "independent-hand-calculation",
+      "ruleVersion": "fr-urssaf-2026",
+      "sourceRefs": [
+        "Service-Public-F23267"
+      ],
+      "input": {
+        "cat": "bic_vente",
+        "period": "quarterly",
+        "ca": "50775",
+        "acre": "none",
+        "vl": false,
+        "cfpMode": "artisan"
+      },
+      "expected": {
+        "annualCaMinor": "20310000",
+        "ceilingEur": "203100",
+        "withinMicroCap": true,
+        "tvaLevel": "majore"
+      },
+      "derivation": [
+        "Quarterly CA 50,775 EUR * 4 = 203,100 EUR exact (equals 2026-2028 BIC sales micro cap)",
+        "Inclusive ceiling check: 203,100 <= 203,100 -> withinMicroCap=true; > 93,500 -> majore"
+      ]
+    },
+    {
+      "id": "FR-AE-BIC-VENTE-203100P01-OVER-CAP",
+      "kind": "boundary",
+      "origin": "independent-hand-calculation",
+      "ruleVersion": "fr-urssaf-2026",
+      "sourceRefs": [
+        "Service-Public-F23267",
+        "URSSAF-2026"
+      ],
+      "input": {
+        "cat": "bic_vente",
+        "period": "annual",
+        "ca": "203100,01",
+        "acre": "none",
+        "vl": false,
+        "cfpMode": "artisan"
+      },
+      "expected": {
+        "annualCaMinor": "20310001",
+        "withinMicroCap": false,
+        "tvaLevel": "micro",
+        "socialDueMinor": "2498130",
+        "cfpDueMinor": "20310",
+        "totalDueMinor": "2518440",
+        "netMinor": "17791561"
+      },
+      "derivation": [
+        "203,100.01 > 203,100.00 -> withinMicroCap=false, tvaLevel=micro",
+        "20310001 * 123000 / 1,000,000 = 2498130.123 -> 2498130 cents (24,981.30 EUR)",
+        "20310001 * 1000 / 1,000,000 = 20310.001 -> 20310 cents (203.10 EUR); Total = 25,184.40 EUR; Net = 177,915.61 EUR"
+      ]
+    }
+  ],
+  "r230Probes": {
+    "amount": {
+      "basis": "FR-AE-AMOUNT-001: Non-negative EUR turnover up to 10,000,000.00 with 2 decimal digits and French space/NNBSP grouping",
+      "digits": 2,
+      "decimal": ",",
+      "allowGrouping": false,
+      "allowSpaceGrouping": true,
+      "signed": false,
+      "empty": null,
+      "zero": 0,
+      "max": "1000000000",
+      "grouped": [
+        "3 500,50",
+        350050
+      ],
+      "extra": [
+        [
+          "3 500,50",
+          350050
+        ],
+        [
+          "3500.50",
+          null
+        ],
+        [
+          "3,500.50",
+          null
+        ],
+        [
+          "1 23",
+          null
+        ],
+        [
+          "-1",
+          null
+        ],
+        [
+          "10000000,00",
+          1000000000
+        ],
+        [
+          "10000000,01",
+          null
+        ]
+      ]
+    },
+    "fields": {
+      "caField": {
+        "basis": "FR-AE-FIELD-CA-001: Blank, negative, malformed, or over-limit turnover retracts totalDueMinor and recovers cleanly",
+        "field": "ca",
+        "outputId": "totalDueMinor",
+        "valid": [
+          "3500",
+          43400
+        ],
+        "cases": [
+          [
+            "",
+            null
+          ],
+          [
+            "-1",
+            null
+          ],
+          [
+            "3500.50",
+            null
+          ],
+          [
+            "1 23",
+            null
+          ],
+          [
+            "12,345",
+            null
+          ],
+          [
+            "10000000,01",
+            null
+          ],
+          [
+            "0",
+            0
+          ],
+          [
+            "3 500",
+            43400
+          ]
+        ]
+      }
+    },
+    "boundaries": {
+      "bncTvaBaseAndMajoreBoundary": {
+        "basis": "FR-AE-TVA-BNC-2026: 37,500 EUR base threshold (near->base) and 41,250 EUR majore threshold (base->majore)",
+        "field": "ca",
+        "outputId": "tvaLevel",
+        "before": [
+          {
+            "cat": "bnc_ssi",
+            "period": "annual",
+            "ca": "37500"
+          },
+          "near"
+        ],
+        "at": [
+          {
+            "cat": "bnc_ssi",
+            "period": "annual",
+            "ca": "37500,01"
+          },
+          "base"
+        ],
+        "after": [
+          {
+            "cat": "bnc_ssi",
+            "period": "annual",
+            "ca": "41250,01"
+          },
+          "majore"
+        ]
+      },
+      "bncMicroCapBoundary": {
+        "basis": "FR-AE-MICRO-BNC-2026: 83,600 EUR revalued 2026-2028 services/BNC ceiling",
+        "field": "ca",
+        "outputId": "withinMicroCap",
+        "before": [
+          {
+            "cat": "bnc_ssi",
+            "period": "annual",
+            "ca": "83600"
+          },
+          true
+        ],
+        "at": [
+          {
+            "cat": "bnc_ssi",
+            "period": "annual",
+            "ca": "83600,01"
+          },
+          false
+        ],
+        "after": [
+          {
+            "cat": "bnc_ssi",
+            "period": "annual",
+            "ca": "85000"
+          },
+          false
+        ]
+      },
+      "bicVenteMicroCapBoundary": {
+        "basis": "FR-AE-MICRO-BIC-VENTE-2026: 203,100 EUR revalued 2026-2028 BIC goods/lodging ceiling",
+        "field": "ca",
+        "outputId": "withinMicroCap",
+        "before": [
+          {
+            "cat": "bic_vente",
+            "period": "annual",
+            "ca": "203100"
+          },
+          true
+        ],
+        "at": [
+          {
+            "cat": "bic_vente",
+            "period": "annual",
+            "ca": "203100,01"
+          },
+          false
+        ],
+        "after": [
+          {
+            "cat": "bic_vente",
+            "period": "annual",
+            "ca": "205000"
+          },
+          false
+        ]
+      },
+      "acre25ExactHalfCentBoundary": {
+        "basis": "FR-AE-ACRE25-ROUNDING: 12.3% * 75% = 9.225% exact HALF_UP at 20.00 EUR (184.5 -> 185 cents)",
+        "field": "ca",
+        "outputId": "socialDueMinor",
+        "before": [
+          {
+            "cat": "bic_vente",
+            "period": "monthly",
+            "acre": "25",
+            "ca": "19,99"
+          },
+          184
+        ],
+        "at": [
+          {
+            "cat": "bic_vente",
+            "period": "monthly",
+            "acre": "25",
+            "ca": "20,00"
+          },
+          185
+        ],
+        "after": [
+          {
+            "cat": "bic_vente",
+            "period": "monthly",
+            "acre": "25",
+            "ca": "20,01"
+          },
+          185
+        ]
+      }
+    }
+  }
+}

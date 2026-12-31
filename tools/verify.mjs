@@ -10,7 +10,7 @@ import { validateDirectoryNames } from './directory-names.mjs';
 
 const require = createRequire(import.meta.url);
 const { messages, detectLanguage } = require('../locales.js');
-const { computeUrssaf } = require('../app.js');
+const { LAW_META, RULES_2026, computeUrssaf, checkReviewDue } = require('../app.js');
 const read = file => readFileSync(file, 'utf8').replaceAll('\r\n', '\n');
 
 test('manual update instructions require a visible update control', () => {
@@ -86,7 +86,9 @@ test('one portable file with same version and full license', () => {
   assert.ok(html.includes(read('LICENSE').trimEnd()));
   assert.match(read('version.js').trim(), /^const RELEASE = 'v(?:\d{3}|[1-9]\d{3,})';$/);
   assert.ok(html.includes(read('version.js').trim()));
-  const stripped = html.replace(/<a id="feedback" href="https:\/\/peterkuo\.github\.io\/webApps\/feedback\/\?[^"]*" target="_blank" rel="noopener noreferrer" data-text="feedback">[^<]*<\/a>/g, '');
+  const directory = "<a id=\"moreApps\" href=\"https://peterkuo.github.io/webApps/\" target=\"_blank\" rel=\"noopener noreferrer\" data-text=\"otherApps\">Voir les autres applications de TaiOne ↗</a>";
+  assert.ok(html.includes(directory));
+  const stripped = html.replace(directory, "").replace(/<a id="feedback" href="https:\/\/peterkuo\.github\.io\/webApps\/feedback\/\?[^"]*" target="_blank" rel="noopener noreferrer" data-text="feedback">[^<]*<\/a>/g, '');
   assert.doesNotMatch(stripped, /(?:href|src)\s*=|goatcounter|google-site-verification/i);
   assert.match(html, /id="feedback" href="https:\/\/peterkuo\.github\.io\/webApps\/feedback\/\?app=[^"&]+&amp;lang=en"/);
   assert.doesNotMatch(read('style.css'), /@import\b|url\(/i);
@@ -398,4 +400,91 @@ test('interactive controls with ids in index.html are wired in scripts', () => {
     const wired = new RegExp(`(['"\`#])${escaped}\\b`).test(scripts);
     assert.ok(wired, `Orphan <${tag} id="${id}"> in index.html is never referenced by any script`);
   }
+});
+
+test('calculator-kit migration: LAW_META, reviewDue banner, strict guards, and self-contained bundle', () => {
+  assert.equal(LAW_META.region, 'FR');
+  assert.equal(LAW_META.taxYear, '2026');
+  assert.equal(LAW_META.effectiveFrom, '2026-01-01');
+  assert.equal(LAW_META.reviewDue, '2027-01-15');
+  assert.match(LAW_META.officialUrl, /^https:\/\//);
+
+  assert.equal(checkReviewDue(new Date('2027-01-15T12:00:00Z')).due, false);
+  assert.equal(checkReviewDue(new Date('2027-01-16T12:00:00Z')).due, true);
+
+  // Strict invalid input refusal (never silently coerces negative/malformed/over-limit to 0)
+  for (const bad of [-1, -0.01, NaN, Infinity, 'abc', '10000000.01', 10000001]) {
+    const res = computeUrssaf({ cat: 'bnc_ssi', period: 'annual', ca: bad, acre: 'none', vl: false });
+    assert.equal(res.valid, false, 'Expected invalid for ca=' + String(bad));
+    assert.equal(res.socialDue, null);
+    assert.equal(res.totalDue, null);
+    assert.equal(res.net, null);
+    assert.equal(res.tvaLevel, null);
+    assert.equal(res.withinMicroCap, null);
+  }
+
+  // Exact fractional ACRE -25% rate (12.3% * 0.75 = 9.225%) & HALF_UP boundary
+  const halfUp = computeUrssaf({ cat: 'bic_vente', period: 'monthly', ca: 20, acre: '25', vl: false });
+  assert.equal(halfUp.valid, true);
+  assert.equal(halfUp.effectiveSocialPpm, 92250);
+  assert.equal(halfUp.socialDue, 1.85);
+  assert.equal(halfUp.cfpDue, 0.02);
+  assert.equal(halfUp.totalDue, 1.87);
+  assert.equal(halfUp.net, 18.13);
+
+  // Permanent regressions for IEEE-754 half-cent drift fixed by calculator-kit BigInt engine:
+  // 203100 * 0.09225 = 18735.975 exact -> HALF_UP 18735.98 (legacy JS float gave 18735.97)
+  const fix1 = computeUrssaf({ cat: 'bic_vente', period: 'annual', ca: 203100, acre: '25', vl: true, cfpMode: 'commercial' });
+  assert.equal(fix1.socialDue, 18735.98);
+  assert.equal(fix1.totalDue, 20970.08);
+  assert.equal(fix1.net, 182129.92);
+  // 142091.25 * 0.212 = 30123.345 exact -> HALF_UP 30123.35 (legacy JS float gave 30123.34)
+  const fix2 = computeUrssaf({ cat: 'bic_service', period: 'monthly', ca: 142091.25, acre: 'none', vl: false, cfpMode: 'artisan' });
+  assert.equal(fix2.socialDue, 30123.35);
+  assert.equal(fix2.totalDue, 30549.62);
+  assert.equal(fix2.net, 111541.63);
+
+  // 2026-2028 revalued micro ceilings inclusive checks
+  assert.equal(computeUrssaf({ cat: 'bnc_ssi', period: 'annual', ca: 83600 }).withinMicroCap, true);
+  assert.equal(computeUrssaf({ cat: 'bnc_ssi', period: 'annual', ca: 83600.01 }).withinMicroCap, false);
+  assert.equal(computeUrssaf({ cat: 'bic_vente', period: 'annual', ca: 203100 }).withinMicroCap, true);
+  assert.equal(computeUrssaf({ cat: 'bic_vente', period: 'annual', ca: 203100.01 }).withinMicroCap, false);
+
+  // R236 single-repo self-containment & oracle alignment
+  for (const file of ['calc-kit.js', 'calc-descriptor.js']) {
+    assert.ok(existsSync(file), 'Missing compiled artifact: ' + file);
+    assert.doesNotMatch(read(file), /webapp-kit/);
+  }
+  const oracles = JSON.parse(read('tools/oracles/index.json'));
+  assert.ok(oracles.cases.length >= 12);
+  for (const key of ['bic_vente', 'bic_service', 'bnc_ssi', 'bnc_cipav']) {
+    assert.ok(Object.hasOwn(RULES_2026, key));
+  }
+});
+
+test('v1 storage compatibility and lossless rollback round-trip', () => {
+  const legacySaved = {
+    schemaVersion: 1,
+    cat: 'bnc_ssi',
+    period: 'quarterly',
+    ca: 12500.5,
+    acre: '25',
+    vl: true,
+    cfpMode: 'commercial'
+  };
+  const computed = computeUrssaf(legacySaved);
+  assert.equal(computed.valid, true);
+  assert.equal(computed.annualCA, 50002);
+  assert.equal(computed.cat, 'bnc_ssi');
+  assert.equal(computed.period, 'quarterly');
+  assert.equal(computed.acre, '25');
+  assert.equal(computed.vl, true);
+  assert.equal(computed.cfpMode, 'commercial');
+
+  // Verify app.js persists numeric ca & schemaVersion: 1 so legacy rollback parses identically
+  const appCode = read('app.js');
+  assert.match(appCode, /stateKey\s*=\s*'fr-auto-entrepreneur\.state'/);
+  assert.match(appCode, /langKey\s*=\s*'fr-auto-entrepreneur\.language'/);
+  assert.match(appCode, /schemaVersion:\s*1/);
+  assert.match(appCode, /ca:\s*s\.ca/);
 });
